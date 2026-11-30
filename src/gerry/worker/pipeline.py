@@ -134,6 +134,17 @@ def process_shoot(
             logger.warning("scoring failed for %s: %s", name, exc)
             emit(result)
             return
+        except Exception as exc:
+            # Provider errors (retired model, auth, rate limit, network) are
+            # NOT ScoringError. Catching only ScoringError meant a retired
+            # model took down the whole shoot instead of marking frames
+            # unscored -- which is how a model deprecation presented as
+            # "the threshold slider is broken".
+            result.verdict = "unscored"
+            result.reason = f"provider error: {type(exc).__name__}: {exc}"
+            logger.error("provider error scoring %s: %s", name, exc)
+            emit(result)
+            return
 
         result.quality = score.quality
         result.reason = score.reason

@@ -17,7 +17,8 @@ prefilter:
 
 scoring:
   provider: claude
-  model: claude-sonnet-4-5
+  # claude-sonnet-4-5 was retired 2026-11-30; see ADR 0005.
+  model: claude-sonnet-5
   prompt_version: cull_v4
   max_retries: 3
   concurrency: 6          # parallel model calls per shoot

@@ -226,3 +226,45 @@ class TestConcurrency:
             for r in process_shoot(frames, FakeScorer(), blur_threshold=0.0, concurrency=5)
         ]
         assert a == sorted(frames)
+
+
+class TestProviderErrors:
+    """A provider outage must degrade gracefully, not kill the shoot.
+
+    A retired model (404 from the API) once took down an entire 151-frame
+    job because only ScoringError was caught.
+    """
+
+    class ExplodingScorer:
+        model_name = "gone"
+        prompt_version = "cull_v4"
+
+        def __init__(self, exc: Exception):
+            self.exc = exc
+
+        def score(self, image_bytes: bytes, media_type: str = "image/jpeg"):
+            raise self.exc
+
+    def test_provider_404_becomes_unscored(self):
+        scorer = self.ExplodingScorer(RuntimeError("model was not found"))
+        out = process_shoot({"a.jpg": jpeg()}, scorer, blur_threshold=0.0)
+        assert out[0].verdict == "unscored"
+        assert "provider error" in out[0].reason
+
+    def test_shoot_completes_despite_total_provider_failure(self):
+        scorer = self.ExplodingScorer(RuntimeError("503"))
+        frames = {f"f{i}.jpg": jpeg((i * 9 % 255, 70, 80)) for i in range(6)}
+        out = process_shoot(frames, scorer, blur_threshold=0.0)
+        assert len(out) == 6
+        assert all(r.verdict == "unscored" for r in out)
+
+    def test_results_still_persisted_on_provider_failure(self):
+        seen = []
+        scorer = self.ExplodingScorer(RuntimeError("boom"))
+        process_shoot({"a.jpg": jpeg()}, scorer, blur_threshold=0.0, on_result=seen.append)
+        assert len(seen) == 1
+
+    def test_no_cost_recorded_for_a_failed_call(self):
+        scorer = self.ExplodingScorer(RuntimeError("boom"))
+        out = process_shoot({"a.jpg": jpeg()}, scorer, blur_threshold=0.0)
+        assert out[0].cost_usd == 0.0
