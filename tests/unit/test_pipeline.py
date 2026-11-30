@@ -149,3 +149,80 @@ class TestGroupingAndAccounting:
 
     def test_empty_shoot(self):
         assert process_shoot({}, FakeScorer()) == []
+
+
+class TestIncrementalPersistence:
+    """A job interrupted near the end must not lose everything it scored."""
+
+    def test_on_result_fires_for_every_frame(self):
+        seen = []
+        process_shoot(
+            {"a.jpg": jpeg(), "b.jpg": jpeg((10, 20, 30)), "c.jpg": jpeg((40, 50, 60))},
+            FakeScorer(),
+            blur_threshold=0.0,
+            on_result=seen.append,
+        )
+        assert {r.filename for r in seen} == {"a.jpg", "b.jpg", "c.jpg"}
+
+    def test_on_result_fires_for_auto_rejected_frames_too(self):
+        seen = []
+        process_shoot(
+            {"white.jpg": jpeg(colour=(255, 255, 255), noise=False)},
+            FakeScorer(),
+            on_result=seen.append,
+        )
+        assert len(seen) == 1
+        assert seen[0].auto_rejected
+
+    def test_on_result_fires_for_failures(self):
+        seen = []
+        process_shoot(
+            {"a.jpg": jpeg()}, FakeScorer(fail=True), blur_threshold=0.0, on_result=seen.append
+        )
+        assert seen[0].verdict == "unscored"
+
+    def test_a_failing_callback_does_not_kill_the_job(self):
+        # A database blip must not abort scoring that's already paid for.
+        def boom(_r):
+            raise RuntimeError("db down")
+
+        out = process_shoot(
+            {"a.jpg": jpeg(), "b.jpg": jpeg((9, 9, 9))},
+            FakeScorer(),
+            blur_threshold=0.0,
+            on_result=boom,
+        )
+        assert len(out) == 2
+
+    def test_results_carry_scores_when_callback_used(self):
+        seen = []
+        process_shoot(
+            {"a.jpg": jpeg()},
+            FakeScorer(quality=91),
+            blur_threshold=0.0,
+            keep_threshold=83,
+            on_result=seen.append,
+        )
+        assert seen[0].quality == 91
+        assert seen[0].verdict == "keep"
+
+
+class TestConcurrency:
+    def test_all_frames_are_scored_concurrently(self):
+        frames = {f"f{i}.jpg": jpeg((i * 7 % 255, 80, 90)) for i in range(12)}
+        scorer = FakeScorer()
+        out = process_shoot(frames, scorer, blur_threshold=0.0, concurrency=4)
+        assert len(out) == 12
+        assert len(scorer.seen) == 12
+
+    def test_concurrency_of_one_still_works(self):
+        out = process_shoot({"a.jpg": jpeg()}, FakeScorer(), blur_threshold=0.0, concurrency=1)
+        assert len(out) == 1
+
+    def test_output_order_is_stable_regardless_of_completion_order(self):
+        frames = {f"f{i:02d}.jpg": jpeg((i * 11 % 255, 60, 70)) for i in range(8)}
+        a = [
+            r.filename
+            for r in process_shoot(frames, FakeScorer(), blur_threshold=0.0, concurrency=5)
+        ]
+        assert a == sorted(frames)

@@ -11,7 +11,10 @@ from __future__ import annotations
 
 import io
 import logging
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
+from threading import Lock
 
 import imagehash
 import numpy as np
@@ -65,14 +68,20 @@ def process_shoot(
     phash_distance: int = 8,
     blur_threshold: float = 100.0,
     clipped_fraction: float = 0.25,
+    concurrency: int = 6,
+    on_result: Callable[[FrameResult], None] | None = None,
 ) -> list[FrameResult]:
     """Run the full pipeline over one shoot's frames.
 
     1. Deterministic pre-filter (free): hash, blur, exposure.
     2. Near-duplicate grouping (free), for review-UI presentation.
-    3. Vision scoring (metered) -- skipped for auto-rejected frames.
+    3. Vision scoring (metered, concurrent) -- skipped for auto-rejected frames.
     4. Apply OUR keep threshold to the model's score (ADR 0003): the model
        ranks, we decide where the line is.
+
+    `on_result` is called as each frame completes, so results are persisted
+    incrementally. Without it, a 400-frame shoot that dies near the end loses
+    every scored frame -- and the money spent on them.
     """
     results: dict[str, FrameResult] = {}
     hashes: dict[str, str] = {}
@@ -99,11 +108,23 @@ def process_shoot(
     if skipped:
         logger.info("pre-filter auto-rejected %d/%d frames before scoring", skipped, len(results))
 
-    for name, result in results.items():
+    lock = Lock()
+
+    def emit(result: FrameResult) -> None:
+        if on_result is not None:
+            with lock:
+                try:
+                    on_result(result)
+                except Exception:  # never let persistence kill the job
+                    logger.exception("on_result failed for %s", result.filename)
+
+    def score_one(name: str) -> None:
+        result = results[name]
         if result.auto_rejected:
             result.verdict = "reject"
             result.reason = result.reason or "failed the technical pre-filter"
-            continue
+            emit(result)
+            return
         try:
             score = scorer.score(frames[name])
         except ScoringError as exc:
@@ -111,7 +132,8 @@ def process_shoot(
             result.verdict = "unscored"
             result.reason = f"scoring failed: {exc}"
             logger.warning("scoring failed for %s: %s", name, exc)
-            continue
+            emit(result)
+            return
 
         result.quality = score.quality
         result.reason = score.reason
@@ -124,6 +146,11 @@ def process_shoot(
             if score.quality is not None
             else score.verdict
         )
+        emit(result)
+
+    with ThreadPoolExecutor(max_workers=concurrency) as pool:
+        for future in as_completed([pool.submit(score_one, n) for n in results]):
+            future.result()
 
     total = sum(r.cost_usd for r in results.values())
     kept = sum(1 for r in results.values() if r.verdict == "keep")

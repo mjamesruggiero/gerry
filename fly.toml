@@ -13,9 +13,14 @@ primary_region = "sjc"          # San Jose - closest to the Bay Area
 [http_service]
   internal_port = 8080
   force_https = true
-  auto_stop_machines = "stop"   # Machines idle down; pay only for use
+  # Processing runs in a background thread inside this machine, so the
+  # machine must NOT stop while a job is in flight. auto_stop killed a
+  # 151-frame job mid-run (requested_stop=true) because the upload request
+  # had already returned and the machine looked idle.
+  # Revisit if/when processing moves to a separate worker + queue.
+  auto_stop_machines = "off"
   auto_start_machines = true
-  min_machines_running = 0
+  min_machines_running = 1
 
   [http_service.concurrency]
     type = "requests"

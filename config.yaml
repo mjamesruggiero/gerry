@@ -20,6 +20,7 @@ scoring:
   model: claude-sonnet-4-5
   prompt_version: cull_v4
   max_retries: 3
+  concurrency: 6          # parallel model calls per shoot
 
   # The model ranks; we choose the cut. Set from a threshold sweep against
   # the 349-frame golden set -- see ADR 0003/0004.
