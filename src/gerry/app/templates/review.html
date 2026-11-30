@@ -2,11 +2,23 @@
 {% block content %}
 <h1>{{ shoot.name }}</h1>
 <p class="mut">
-  {{ frames | length }} frames ·
-  <span class="pill keep">{{ keep_count }} keep</span>
-  <span class="pill reject">{{ frames | length - keep_count }} not kept</span>
-  {% if shoot.status != 'ready' %}· <b>{{ shoot.status }}</b>{% endif %}
+  {{ total }} frames{% if shoot.status != 'ready' %} · <b>{{ shoot.status }}</b>{% endif %}
 </p>
+
+<div class="filters">
+  <a href="?threshold={{ threshold|round|int }}&show=all"
+     class="fbtn {{ 'on' if show == 'all' }}">All <b>{{ total }}</b></a>
+  <a href="?threshold={{ threshold|round|int }}&show=keep"
+     class="fbtn keep {{ 'on' if show == 'keep' }}">Keep <b>{{ counts.keep }}</b></a>
+  <a href="?threshold={{ threshold|round|int }}&show=maybe"
+     class="fbtn maybe {{ 'on' if show == 'maybe' }}">Maybe <b>{{ counts.maybe }}</b></a>
+  <a href="?threshold={{ threshold|round|int }}&show=reject"
+     class="fbtn reject {{ 'on' if show == 'reject' }}">Reject <b>{{ counts.reject }}</b></a>
+  {% if counts.unscored %}
+  <a href="?threshold={{ threshold|round|int }}&show=unscored"
+     class="fbtn {{ 'on' if show == 'unscored' }}">Unscored <b>{{ counts.unscored }}</b></a>
+  {% endif %}
+</div>
 
 <div class="panel">
   <label for="t"><b>Keep threshold</b></label>
@@ -15,7 +27,7 @@
   <output id="tv">{{ threshold|round|int }}</output>
   <span class="mut" id="tnote"></span>
   {% if threshold != default_threshold %}
-    <a href="?" class="mut">reset to {{ default_threshold|round|int }}</a>
+    <a href="?show={{ show }}" class="mut">reset to {{ default_threshold|round|int }}</a>
   {% endif %}
   <div class="mut" style="margin-top:.4rem">
     Re-thresholding an already-scored shoot is free &mdash; no model calls.
@@ -24,7 +36,7 @@
   </div>
   <div class="curve">
     {% for c in curve %}
-      <a href="?threshold={{ c.threshold|round|int }}"
+      <a href="?threshold={{ c.threshold|round|int }}&show={{ show }}"
          class="tick {{ 'on' if c.threshold|round|int == threshold|round|int }}"
          title="{{ c.keep }} keep of {{ c.total }}">{{ c.threshold|round|int }}<b>{{ c.keep }}</b></a>
     {% endfor %}
@@ -50,9 +62,19 @@ function preview(v){
   document.getElementById('tnote').textContent =
     '\u2248 ' + CURVE[nearest(v)] + ' keeps';
 }
-function apply(v){ window.location = '?threshold=' + v; }
+function apply(v){ window.location = '?threshold=' + v + '&show={{ show }}'; }
 preview(document.getElementById('t').value);
 </script>
+
+{% if not frames %}
+  <p class="mut" style="padding:2rem 0">
+    No frames are <b>{{ show }}</b> at threshold {{ threshold|round|int }}.
+    {% if show == 'keep' and counts.keep == 0 %}
+      Try lowering the threshold &mdash; the slider above shows how many
+      frames each cut point would keep.
+    {% endif %}
+  </p>
+{% endif %}
 
 <div class="grid">
 {% for f in frames %}

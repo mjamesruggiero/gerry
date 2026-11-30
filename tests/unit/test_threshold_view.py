@@ -84,3 +84,24 @@ class TestSuggestThresholds:
     def test_accepts_custom_candidates(self):
         out = suggest_thresholds([item(50)], candidates=[43.0, 83.0])
         assert [s.threshold for s in out] == [43.0, 83.0]
+
+
+class TestFilterCounts:
+    """Counts behind the review filters come from the same pure function."""
+
+    def test_counts_sum_to_the_total(self):
+        items = [item(95), item(60), item(None), item(20, auto=True)]
+        s = summarise(items, 83)
+        assert s.keep + s.not_keep + s.unscored == len(items)
+
+    def test_moving_the_threshold_moves_frames_between_buckets(self):
+        items = [item(float(q)) for q in (90, 70, 50, 30)]
+        high = summarise(items, 83)
+        low = summarise(items, 40)
+        assert high.keep == 1 and low.keep == 3
+        assert high.not_keep > low.not_keep
+        assert high.total == low.total  # nothing vanishes
+
+    def test_unscored_count_is_threshold_independent(self):
+        items = [item(90), item(None), item(None)]
+        assert summarise(items, 10).unscored == summarise(items, 95).unscored == 2

@@ -29,6 +29,8 @@ logger = logging.getLogger(__name__)
 
 TEMPLATES = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
 
+VERDICT_FILTERS = ("all", "keep", "maybe", "reject", "unscored")
+
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
@@ -184,24 +186,39 @@ def _frame_views(shoot: Any, threshold: float | None = None) -> list[FrameView]:
 
 
 @app.get("/shoots/{shoot_id}", response_class=HTMLResponse)
-def review(request: Request, shoot_id: str, threshold: float | None = None) -> Any:
-    """Review a shoot, optionally at a different keep threshold.
+def review(
+    request: Request,
+    shoot_id: str,
+    threshold: float | None = None,
+    show: str = "all",
+) -> Any:
+    """Review a shoot, optionally re-thresholded and filtered by verdict.
 
-    The slider re-thresholds an already-scored shoot for free, so the
-    operating point is something to explore by feel on real work rather than
-    guess at in config (ADR 0003).
+    The slider re-thresholds an already-scored shoot for free, and the
+    filter shows what a given cut point includes or excludes (ADR 0003).
+    Counts are always for the whole shoot, so the filter never hides how
+    much it is hiding.
     """
     from gerry.core.threshold_view import ScoredItem, suggest_thresholds
 
     cfg = _config()
     default_t = float(cfg.get("scoring", {}).get("keep_threshold", 83))
     active = default_t if threshold is None else threshold
+    if show not in VERDICT_FILTERS:
+        show = "all"
 
     with session_scope() as session:
         shoot = repo.get_shoot(session, shoot_id)
         if shoot is None:
             raise HTTPException(404, "no such shoot")
-        frames = _frame_views(shoot, active)
+
+        all_frames = _frame_views(shoot, active)
+        counts = {
+            v: sum(1 for f in all_frames if f.verdict == v)
+            for v in ("keep", "maybe", "reject", "unscored")
+        }
+        frames = all_frames if show == "all" else [f for f in all_frames if f.verdict == show]
+
         items = [
             ScoredItem(
                 filename=f.filename,
@@ -217,7 +234,10 @@ def review(request: Request, shoot_id: str, threshold: float | None = None) -> A
             {
                 "shoot": shoot,
                 "frames": frames,
-                "keep_count": sum(1 for f in frames if f.verdict == "keep"),
+                "total": len(all_frames),
+                "counts": counts,
+                "keep_count": counts["keep"],
+                "show": show,
                 "threshold": active,
                 "default_threshold": default_t,
                 "curve": suggest_thresholds(items),

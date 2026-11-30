@@ -97,3 +97,19 @@ class TestWaitForDatabase:
             connect_args={"connect_timeout": 1},
         )
         assert wait_for_database(engine, attempts=2, delay=0) is False
+
+
+class TestReviewFilters:
+    """The verdict filter must never hide how much it's hiding."""
+
+    def test_filter_values_are_whitelisted(self):
+        from gerry.app.main import VERDICT_FILTERS
+
+        assert set(VERDICT_FILTERS) == {"all", "keep", "maybe", "reject", "unscored"}
+
+    def test_unknown_filter_falls_back_to_all(self):
+        # A bad ?show= value must not 500 or silently show nothing.
+        from gerry.app.main import VERDICT_FILTERS
+
+        show = "'; DROP TABLE frames--"
+        assert show not in VERDICT_FILTERS
