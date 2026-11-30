@@ -91,6 +91,25 @@ def override_verdict(session: Session, frame_id: str, verdict: str) -> Score | N
     return score
 
 
+def delete_shoot(session: Session, shoot_id: str) -> list[str]:
+    """Delete a shoot and its frames/scores. Returns the S3 keys to clean up.
+
+    Deliberately does NOT delete ModelRequest rows. The cost ledger is
+    append-only accounting: money was spent whether or not the shoot still
+    exists, and "total spend known to the cent" would quietly become false
+    if deleting a shoot erased its history. The rows keep a dangling
+    frame_id, which is why that column is nullable.
+    """
+    shoot = get_shoot(session, shoot_id)
+    if shoot is None:
+        return []
+    keys = [f.s3_key for f in shoot.frames]
+    session.delete(shoot)  # frames and scores cascade
+    session.flush()
+    logger.info("deleted shoot %s (%d frames); ledger retained", shoot_id, len(keys))
+    return keys
+
+
 def record_model_request(
     session: Session,
     *,

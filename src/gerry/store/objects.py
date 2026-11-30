@@ -56,6 +56,19 @@ class S3Store:
         logger.info("put s3://%s/%s (%d bytes)", self.bucket, key, len(data))
         self.client.put_object(Bucket=self.bucket, Key=key, Body=data, ContentType=content_type)
 
+    def delete_many(self, keys: list[str]) -> int:
+        """Remove objects. Best-effort: a storage failure must not block the
+        database delete, or the UI would be stuck on an undeletable shoot."""
+        removed = 0
+        for key in keys:
+            try:
+                self.client.delete_object(Bucket=self.bucket, Key=key)
+                removed += 1
+            except Exception as exc:  # best effort by design
+                logger.warning("could not delete s3://%s/%s: %s", self.bucket, key, exc)
+        logger.info("deleted %d/%d objects", removed, len(keys))
+        return removed
+
     def signed_url(self, key: str, ttl_seconds: int = 604800) -> str:
         """Time-limited URL. The bucket stays private; this is how clients see images."""
         return self.client.generate_presigned_url(

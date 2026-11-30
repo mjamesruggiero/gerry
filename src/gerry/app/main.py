@@ -22,7 +22,7 @@ from gerry.core.ingest import IngestError, validate_upload
 from gerry.settings import get_settings, load_yaml_config
 from gerry.store import repository as repo
 from gerry.store.db import init_engine, session_scope, wait_for_database
-from gerry.store.objects import upload_key
+from gerry.store.objects import S3Store, upload_key
 from gerry.store.schema import Base, ShootStatus
 
 logger = logging.getLogger(__name__)
@@ -283,6 +283,23 @@ def gallery(request: Request, shoot_id: str, threshold: float | None = None) -> 
                 "ttl_days": ttl // 86400,
             },
         )
+
+
+@app.post("/shoots/{shoot_id}/delete")
+def delete_shoot(shoot_id: str) -> RedirectResponse:
+    """Delete a shoot, its frames, and its stored images.
+
+    The cost ledger is retained -- see repository.delete_shoot.
+    """
+    from gerry.worker.runner import s3_client
+
+    settings = get_settings()
+    with session_scope() as session:
+        keys = repo.delete_shoot(session, shoot_id)
+
+    if keys:
+        S3Store(client=s3_client(), bucket=settings.s3_bucket).delete_many(keys)
+    return RedirectResponse("/shoots", status_code=303)
 
 
 @app.get("/costs", response_class=HTMLResponse)

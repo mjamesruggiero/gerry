@@ -170,3 +170,68 @@ class TestModelRequest:
         rows = session.scalars(select(ModelRequest).where(ModelRequest.model == marker)).all()
         assert len(rows) == 3
         assert sum(r.cost_usd for r in rows) == pytest.approx(0.006)
+
+
+class TestDeleteShoot:
+    """Deleting a shoot removes its data but preserves the cost ledger."""
+
+    def test_removes_the_shoot_and_its_frames(self, session: Session):
+        from gerry.store.repository import delete_shoot
+
+        shoot = make_shoot(session, "to delete")
+        make_frame(session, shoot, "a.jpg")
+        make_frame(session, shoot, "b.jpg")
+        shoot_id = shoot.id
+
+        keys = delete_shoot(session, shoot_id)
+        assert len(keys) == 2
+        assert session.scalar(select(Shoot).where(Shoot.id == shoot_id)) is None
+        assert session.scalars(select(Frame).where(Frame.shoot_id == shoot_id)).all() == []
+
+    def test_returns_s3_keys_for_cleanup(self, session: Session):
+        from gerry.store.repository import delete_shoot
+
+        shoot = make_shoot(session)
+        frame = make_frame(session, shoot, "x.jpg")
+        expected = frame.s3_key
+        assert delete_shoot(session, shoot.id) == [expected]
+
+    def test_scores_cascade(self, session: Session):
+        from gerry.store.repository import delete_shoot
+
+        shoot = make_shoot(session)
+        frame = make_frame(session, shoot)
+        session.add(Score(frame_id=frame.id, verdict=Verdict.KEEP, prompt_version="v1"))
+        session.flush()
+        frame_id = frame.id
+
+        delete_shoot(session, shoot.id)
+        assert session.scalar(select(Score).where(Score.frame_id == frame_id)) is None
+
+    def test_cost_ledger_survives(self, session: Session):
+        """Money was spent whether or not the shoot still exists."""
+        from gerry.store.repository import delete_shoot
+
+        shoot = make_shoot(session)
+        frame = make_frame(session, shoot)
+        marker = f"del-test-{uuid.uuid4()}"
+        session.add(
+            ModelRequest(
+                frame_id=frame.id,
+                provider="anthropic",
+                model=marker,
+                prompt_version="v1",
+                cost_usd=0.0083,
+            )
+        )
+        session.flush()
+
+        delete_shoot(session, shoot.id)
+        kept = session.scalars(select(ModelRequest).where(ModelRequest.model == marker)).all()
+        assert len(kept) == 1
+        assert kept[0].cost_usd == pytest.approx(0.0083)
+
+    def test_deleting_a_missing_shoot_is_harmless(self, session: Session):
+        from gerry.store.repository import delete_shoot
+
+        assert delete_shoot(session, "no-such-id") == []

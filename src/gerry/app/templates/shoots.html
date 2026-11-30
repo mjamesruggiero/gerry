@@ -21,7 +21,13 @@
   <td>{{ s.frames | length }}</td>
   <td>{{ s.frames | selectattr('score') | selectattr('score.final_verdict', 'equalto', 'keep') | list | length }}</td>
   <td class="mut">{{ s.created_at.strftime('%Y-%m-%d %H:%M') }}</td>
-  <td><a href="/shoots/{{ s.id }}">review</a></td>
+  <td>
+    <a href="/shoots/{{ s.id }}">review</a>
+    <form action="/shoots/{{ s.id }}/delete" method="post" style="display:inline"
+          onsubmit="return confirm('Delete {{ s.name }} and its {{ s.frames|length }} frames? The cost ledger is kept.')">
+      <button type="submit" class="danger">delete</button>
+    </form>
+  </td>
 </tr>
 {% endfor %}
 </table>
