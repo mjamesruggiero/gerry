@@ -154,3 +154,36 @@ class TestStubScorer:
 
     def test_costs_nothing(self):
         assert StubScorer().score(b"x").usage.cost_usd == 0.0
+
+
+class TestModelDefaults:
+    """Defaults come from config, not hardcoded strings.
+
+    A retired model name baked into a dataclass default survived a
+    config.yaml fix and kept 404ing the eval runner.
+    """
+
+    def test_default_model_is_read_from_config(self):
+        import yaml
+
+        from gerry.models.claude import DEFAULT_MODEL
+        from gerry.settings import CONFIG_PATH
+
+        configured = yaml.safe_load(CONFIG_PATH.read_text())["scoring"]["model"]
+        assert configured == DEFAULT_MODEL
+
+    def test_default_prompt_version_is_read_from_config(self):
+        import yaml
+
+        from gerry.models.claude import DEFAULT_PROMPT_VERSION
+        from gerry.settings import CONFIG_PATH
+
+        configured = yaml.safe_load(CONFIG_PATH.read_text())["scoring"]["prompt_version"]
+        assert configured == DEFAULT_PROMPT_VERSION
+
+    def test_the_configured_prompt_file_exists(self):
+        # Catches a config pointing at a prompt that was never written.
+        from gerry.models.base import load_prompt
+        from gerry.models.claude import DEFAULT_PROMPT_VERSION
+
+        assert load_prompt(DEFAULT_PROMPT_VERSION)

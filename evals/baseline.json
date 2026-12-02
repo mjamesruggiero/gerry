@@ -1,10 +1,10 @@
 {
   "n": 349,
-  "keep_precision": 0.8421,
-  "keep_recall": 0.1151,
-  "agreement": 0.6476,
-  "auc": 0.657,
-  "cost_total_usd": 2.8985,
-  "cost_per_100_usd": 0.8305,
-  "p95_latency_ms": 3801
+  "keep_precision": 0.7368,
+  "keep_recall": 0.1007,
+  "agreement": 0.367,
+  "auc": 0.671,
+  "cost_total_usd": 5.5668,
+  "cost_per_100_usd": 1.5951,
+  "p95_latency_ms": 2778
 }

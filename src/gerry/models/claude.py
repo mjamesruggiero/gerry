@@ -27,6 +27,25 @@ from gerry.models.base import (
 logger = logging.getLogger(__name__)
 
 
+def _config_default(key: str, fallback: str) -> str:
+    """Read a scoring default from config.yaml.
+
+    Hardcoding the model name as a dataclass default meant a retired model
+    lived on in every call site that didn't pass one explicitly -- including
+    the eval runner, which kept 404ing after config.yaml had been fixed.
+    """
+    try:
+        from gerry.settings import load_yaml_config
+
+        return str(load_yaml_config().get("scoring", {}).get(key, fallback))
+    except Exception:  # config unreadable; fall back rather than crash
+        return fallback
+
+
+DEFAULT_MODEL = _config_default("model", "claude-sonnet-5")
+DEFAULT_PROMPT_VERSION = _config_default("prompt_version", "cull_v4")
+
+
 @dataclass
 class ClaudeScorer:
     """Scores frames with a Claude vision model.
@@ -36,8 +55,8 @@ class ClaudeScorer:
     """
 
     client: Anthropic
-    model: str = "claude-sonnet-4-5"
-    prompt_version_name: str = "cull_v1"
+    model: str = DEFAULT_MODEL
+    prompt_version_name: str = DEFAULT_PROMPT_VERSION
     input_per_mtok: float = 3.00
     output_per_mtok: float = 15.00
     max_tokens: int = 512

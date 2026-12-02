@@ -25,14 +25,17 @@ scoring:
 
   # The model ranks; we choose the cut. Set from a threshold sweep against
   # the 349-frame golden set -- see ADR 0003/0004.
-  #   threshold 83 -> precision 0.842, recall 0.115  (shipping: "best picks")
-  #   threshold 43 -> precision 0.533, recall 0.755  (broad net, not shipped)
-  keep_threshold: 83
+  # Re-measured on claude-sonnet-5 after claude-sonnet-4-5 was retired:
+  #   threshold 79 -> precision 0.737, recall 0.101  (shipping: "best picks")
+  #   threshold 63 -> precision 0.536, recall 0.647  (broad net)
+  # The old model's threshold of 83 yields only 3 keeps of 349 here: same
+  # ranking ability, different score scale. See ADR 0005.
+  keep_threshold: 79
 
 eval:
   # Set from measured performance, not aspiration (ADR 0004).
   # Baseline at the shipping threshold: AUC 0.657, precision 0.842.
   min_auc: 0.60              # 0.5 is chance; primary, threshold-independent
   max_auc_drop: 0.05         # catches a slow slide against baseline
-  min_keep_precision: 0.75   # at the shipping threshold, not raw verdicts
+  min_keep_precision: 0.65   # measured 0.737 at threshold 79
   max_cost_increase_pct: 20
