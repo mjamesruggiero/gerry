@@ -1,13 +1,59 @@
-{% extends "base.html" %}{% block title %}{{ shoot.name }}{% endblock %}
-{% block content %}
-<h1>{{ shoot.name }}</h1>
-<p class="mut">{{ frames | length }} selected images. Links expire in {{ ttl_days }} days.</p>
-<div class="grid">
-{% for f in frames %}
-  <div class="card">
-    <a href="{{ f.url }}" download><img src="{{ f.url }}" alt="{{ f.alt_text }}" loading="lazy"></a>
-    <div class="body"><div class="mut" style="font-size:.75rem">{{ f.filename }}</div></div>
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light">
+<meta name="robots" content="noindex,nofollow">
+<title>{{ gallery.title }}</title>
+<style>
+ :root{--fg:#18181b;--mut:#71717a;--line:#e4e4e7;--accent:#2563eb}
+ *{box-sizing:border-box}
+ body{margin:0;background:#fff;color:var(--fg);line-height:1.5;
+      font-family:-apple-system,system-ui,"Segoe UI",sans-serif;-webkit-font-smoothing:antialiased}
+ header{border-bottom:1px solid var(--line);padding:1.4rem 1.5rem;display:flex;
+        flex-wrap:wrap;gap:1rem;align-items:baseline;justify-content:space-between}
+ h1{font-size:1.5rem;margin:0;letter-spacing:-.01em}
+ .mut{color:var(--mut);font-size:.88rem}
+ main{max-width:1400px;margin:0 auto;padding:1.5rem}
+ .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:1.1rem}
+ figure{margin:0;border:1px solid var(--line);border-radius:8px;overflow:hidden;
+        background:#fff;transition:box-shadow .15s}
+ figure:hover{box-shadow:0 3px 12px rgba(0,0,0,.09)}
+ figure img{width:100%;aspect-ratio:3/2;object-fit:cover;display:block;background:#f4f4f5}
+ figcaption{padding:.55rem .7rem;font-size:.76rem;color:var(--mut);
+            display:flex;justify-content:space-between;gap:.5rem}
+ figcaption a{color:var(--accent);text-decoration:none}
+ .dl{display:inline-block;background:#18181b;color:#fff;text-decoration:none;
+     padding:.55rem 1.1rem;border-radius:6px;font-size:.9rem;font-weight:550}
+ .dl:hover{background:#27272a}
+ footer{border-top:1px solid var(--line);margin-top:3rem;padding:1.5rem;
+        text-align:center;color:var(--mut);font-size:.82rem}
+</style></head>
+<body>
+<header>
+  <div>
+    <h1>{{ gallery.title }}</h1>
+    <div class="mut">
+      {{ items | length }} image{{ '' if items|length == 1 else 's' }}
+      {%- if gallery.expires_at %} · available until
+        {{ gallery.expires_at.strftime('%-d %B %Y') }}{% endif %}
+    </div>
   </div>
-{% endfor %}
-</div>
-{% endblock %}
+  <a class="dl" href="/g/{{ gallery.slug }}/download">Download all as ZIP</a>
+</header>
+<main>
+  <div class="grid">
+  {% for i in items %}
+    <figure>
+      <a href="{{ i.url }}" target="_blank" rel="noopener">
+        <img src="{{ i.url }}" alt="{{ i.alt_text }}" loading="lazy">
+      </a>
+      <figcaption>
+        <span>{{ i.filename }}</span>
+        <a href="{{ i.url }}" download>download</a>
+      </figcaption>
+    </figure>
+  {% endfor %}
+  </div>
+</main>
+<footer>Shared privately. Please don't forward this link.</footer>
+</body></html>

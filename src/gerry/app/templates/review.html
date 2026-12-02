@@ -44,8 +44,11 @@
 </div>
 
 <p>
-  <a href="/shoots/{{ shoot.id }}/gallery?threshold={{ threshold|round|int }}">
-    <button>Create client gallery from these {{ keep_count }} keeps</button></a>
+  <form action="/shoots/{{ shoot.id }}/gallery?threshold={{ threshold|round|int }}"
+        method="post" style="display:inline">
+    <button type="submit" class="primary"{% if keep_count == 0 %} disabled{% endif %}>
+      Create client gallery from these {{ keep_count }} keeps</button>
+  </form>
   <span class="mut">Frames you override are logged as candidate eval data.</span>
   <form action="/shoots/{{ shoot.id }}/delete" method="post" style="display:inline; float:right"
         onsubmit="return confirm('Delete this shoot and its {{ frames|length }} frames? The cost ledger is kept.')">

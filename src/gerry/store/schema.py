@@ -114,6 +114,49 @@ class Score(Base):
         return self.override_verdict or self.verdict
 
 
+class Gallery(Base):
+    """A frozen, client-facing selection of frames.
+
+    Deliberately a snapshot, not a live query: once a link is sent, later
+    re-thresholding in the review UI must not change what the client sees.
+    """
+
+    __tablename__ = "galleries"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    slug: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    shoot_id: Mapped[str] = mapped_column(ForeignKey("shoots.id", ondelete="CASCADE"))
+    title: Mapped[str] = mapped_column(String(255))
+    threshold: Mapped[float | None] = mapped_column(Float, nullable=True)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    items: Mapped[list[GalleryItem]] = relationship(
+        back_populates="gallery", cascade="all, delete-orphan"
+    )
+
+    @property
+    def is_expired(self) -> bool:
+        if self.expires_at is None:
+            return False
+        return datetime.now(UTC) > self.expires_at
+
+
+class GalleryItem(Base):
+    """One frame frozen into a gallery."""
+
+    __tablename__ = "gallery_items"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    gallery_id: Mapped[str] = mapped_column(ForeignKey("galleries.id", ondelete="CASCADE"))
+    filename: Mapped[str] = mapped_column(String(512))
+    s3_key: Mapped[str] = mapped_column(String(1024))
+    alt_text: Mapped[str | None] = mapped_column(Text, nullable=True)
+    position: Mapped[int] = mapped_column(Integer, default=0)
+
+    gallery: Mapped[Gallery] = relationship(back_populates="items")
+
+
 class ModelRequest(Base):
     """Cost/latency ledger: one row per model call.
 

@@ -20,6 +20,8 @@ dependencies = [
     "numpy>=2.1",
     "pyyaml>=6.0",
     "structlog>=24.4",
+    "itsdangerous>=2.2.0",
+    "zipstream-ng>=1.9.3",
 ]
 
 [project.optional-dependencies]
@@ -76,5 +78,5 @@ mypy_path = "src"
 packages = ["gerry"]
 
 [[tool.mypy.overrides]]
-module = ["imagehash.*"]
+module = ["imagehash.*", "zipstream.*"]
 ignore_missing_imports = true

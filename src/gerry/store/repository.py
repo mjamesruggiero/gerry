@@ -8,11 +8,20 @@ from __future__ import annotations
 
 import logging
 import uuid
+from typing import Any
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
-from gerry.store.schema import Frame, ModelRequest, Score, Shoot, ShootStatus
+from gerry.store.schema import (
+    Frame,
+    Gallery,
+    GalleryItem,
+    ModelRequest,
+    Score,
+    Shoot,
+    ShootStatus,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -89,6 +98,76 @@ def override_verdict(session: Session, frame_id: str, verdict: str) -> Score | N
     session.flush()
     logger.info("override: frame=%s %s -> %s", frame_id, score.verdict, verdict)
     return score
+
+
+def create_gallery(
+    session: Session,
+    *,
+    shoot_id: str,
+    title: str,
+    slug: str,
+    threshold: float | None,
+    expires_at: Any = None,
+    frames: list[tuple[str, str, str]],
+) -> Gallery:
+    """Freeze a selection of frames into a shareable gallery.
+
+    `frames` is [(filename, s3_key, alt_text)]. Copying them here (rather
+    than re-querying the shoot at render time) is what makes the gallery a
+    snapshot: later re-thresholding can't change what a client already has
+    a link to.
+    """
+    import uuid as _uuid
+
+    gallery = Gallery(
+        id=str(_uuid.uuid4()),
+        slug=slug,
+        shoot_id=shoot_id,
+        title=title,
+        threshold=threshold,
+        expires_at=expires_at,
+    )
+    session.add(gallery)
+    session.flush()
+    for position, (filename, s3_key, alt_text) in enumerate(frames):
+        session.add(
+            GalleryItem(
+                gallery_id=gallery.id,
+                filename=filename,
+                s3_key=s3_key,
+                alt_text=alt_text,
+                position=position,
+            )
+        )
+    session.flush()
+    logger.info("gallery %s created with %d items", slug, len(frames))
+    return gallery
+
+
+def get_gallery(session: Session, slug: str) -> Gallery | None:
+    return session.scalar(
+        select(Gallery).where(Gallery.slug == slug).options(selectinload(Gallery.items))
+    )
+
+
+def list_galleries(session: Session, shoot_id: str) -> list[Gallery]:
+    return list(
+        session.scalars(
+            select(Gallery)
+            .where(Gallery.shoot_id == shoot_id)
+            .order_by(Gallery.created_at.desc())
+            .options(selectinload(Gallery.items))
+        )
+    )
+
+
+def delete_gallery(session: Session, slug: str) -> bool:
+    gallery = get_gallery(session, slug)
+    if gallery is None:
+        return False
+    session.delete(gallery)
+    session.flush()
+    return True
 
 
 def delete_shoot(session: Session, shoot_id: str) -> list[str]:

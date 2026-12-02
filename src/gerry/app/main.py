@@ -13,16 +13,19 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+import zipstream
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, RedirectResponse, StreamingResponse
 from fastapi.templating import Jinja2Templates
 
 from gerry import __version__
+from gerry.app.auth import build_auth_middleware, check_password, issue_cookie
+from gerry.core.gallery import expiry_from_now, make_slug, zip_filename
 from gerry.core.ingest import IngestError, validate_upload
 from gerry.settings import get_settings, load_yaml_config
 from gerry.store import repository as repo
 from gerry.store.db import init_engine, session_scope, wait_for_database
-from gerry.store.objects import S3Store, upload_key
+from gerry.store.objects import upload_key
 from gerry.store.schema import Base, ShootStatus
 
 logger = logging.getLogger(__name__)
@@ -57,6 +60,9 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
 
 app = FastAPI(title="Gerry", version=__version__, lifespan=lifespan)
 
+_settings = get_settings()
+app.middleware("http")(build_auth_middleware(_settings.admin_password, _settings.secret_key))
+
 
 @dataclass
 class FrameView:
@@ -68,6 +74,7 @@ class FrameView:
     verdict: str
     quality: float | None
     duplicate_group: int | None
+    s3_key: str
     score: Any
     overridden: bool = False
     auto_rejected: bool = False
@@ -178,6 +185,7 @@ def _frame_views(shoot: Any, threshold: float | None = None) -> list[FrameView]:
                 verdict=verdict,
                 quality=f.quality,
                 duplicate_group=f.duplicate_group,
+                s3_key=f.s3_key,
                 score=f.score,
                 overridden=bool(f.score and f.score.override_verdict),
             )
@@ -268,58 +276,134 @@ def override(request: Request, frame_id: str, verdict: str) -> Any:
             verdict=verdict,
             quality=frame.quality,
             duplicate_group=frame.duplicate_group,
+            s3_key=frame.s3_key,
             score=score,
             overridden=True,
         )
         return TEMPLATES.TemplateResponse(request, "_card.html", {"f": view})
 
 
-@app.get("/shoots/{shoot_id}/gallery", response_class=HTMLResponse)
-def gallery(request: Request, shoot_id: str, threshold: float | None = None) -> Any:
-    """Client-facing gallery of approved frames, via expiring signed URLs."""
+@app.post("/shoots/{shoot_id}/gallery")
+def create_gallery(shoot_id: str, threshold: float | None = None) -> RedirectResponse:
+    """Freeze the current keeps into a shareable gallery.
+
+    A snapshot, not a live view: re-thresholding later must not change what
+    a client already has a link to.
+    """
     cfg = _config()
-    ttl = int(cfg.get("s3", {}).get("signed_url_ttl_seconds", 604800))
+    settings = get_settings()
     active = (
-        float(cfg.get("scoring", {}).get("keep_threshold", 83)) if threshold is None else threshold
+        float(cfg.get("scoring", {}).get("keep_threshold", 79)) if threshold is None else threshold
     )
     with session_scope() as session:
         shoot = repo.get_shoot(session, shoot_id)
         if shoot is None:
             raise HTTPException(404, "no such shoot")
-        frames = [f for f in _frame_views(shoot, active) if f.verdict == "keep"]
-        return TEMPLATES.TemplateResponse(
-            request,
-            "gallery.html",
+        keeps = [f for f in _frame_views(shoot, active) if f.verdict == "keep"]
+        if not keeps:
+            raise HTTPException(400, "no frames are 'keep' at this threshold; lower it first")
+        slug = make_slug()
+        repo.create_gallery(
+            session,
+            shoot_id=shoot_id,
+            title=shoot.name,
+            slug=slug,
+            threshold=active,
+            expires_at=expiry_from_now(settings.gallery_expiry_days),
+            frames=[
+                (f.filename, f.s3_key, (f.score.alt_text if f.score else f.filename)) for f in keeps
+            ],
+        )
+    return RedirectResponse(f"/g/{slug}", status_code=303)
+
+
+@app.get("/g/{slug}", response_class=HTMLResponse)
+def view_gallery(request: Request, slug: str) -> Any:
+    """Public client gallery. No login: the slug is the access control."""
+    from gerry.worker.runner import frame_url
+
+    with session_scope() as session:
+        gallery = repo.get_gallery(session, slug)
+        if gallery is None:
+            raise HTTPException(404, "no such gallery")
+        if gallery.is_expired:
+            return TEMPLATES.TemplateResponse(
+                request, "gallery_expired.html", {"gallery": gallery}, status_code=410
+            )
+        items = [
             {
-                "shoot": shoot,
-                "frames": [
-                    {
-                        "filename": f.filename,
-                        "url": f.url,
-                        "alt_text": (f.score.alt_text if f.score else f.filename),
-                    }
-                    for f in frames
-                ],
-                "ttl_days": ttl // 86400,
-            },
+                "filename": i.filename,
+                "url": frame_url(i.s3_key),
+                "alt_text": i.alt_text or i.filename,
+            }
+            for i in sorted(gallery.items, key=lambda x: x.position)
+        ]
+        return TEMPLATES.TemplateResponse(
+            request, "gallery.html", {"gallery": gallery, "items": items}
         )
 
 
-@app.post("/shoots/{shoot_id}/delete")
-def delete_shoot(shoot_id: str) -> RedirectResponse:
-    """Delete a shoot, its frames, and its stored images.
+@app.get("/g/{slug}/download")
+def download_gallery(slug: str) -> StreamingResponse:
+    """Stream the gallery as a ZIP.
 
-    The cost ledger is retained -- see repository.delete_shoot.
+    Streamed and uncompressed: JPEGs are already compressed, so deflate costs
+    CPU for ~nothing, and streaming keeps memory flat regardless of gallery
+    size rather than building the archive in RAM.
     """
     from gerry.worker.runner import s3_client
 
     settings = get_settings()
     with session_scope() as session:
-        keys = repo.delete_shoot(session, shoot_id)
+        gallery = repo.get_gallery(session, slug)
+        if gallery is None:
+            raise HTTPException(404, "no such gallery")
+        if gallery.is_expired:
+            raise HTTPException(410, "this gallery has expired")
+        items = [(i.filename, i.s3_key) for i in sorted(gallery.items, key=lambda x: x.position)]
+        name = zip_filename(gallery.title)
 
-    if keys:
-        S3Store(client=s3_client(), bucket=settings.s3_bucket).delete_many(keys)
-    return RedirectResponse("/shoots", status_code=303)
+    def generate() -> Any:
+        client = s3_client()
+        stream = zipstream.ZipStream(compress_type=zipstream.ZIP_STORED)
+        for filename, key in items:
+            stream.add(_s3_chunks(client, settings.s3_bucket, key), filename)
+        yield from stream
+
+    return StreamingResponse(
+        generate(),
+        media_type="application/zip",
+        headers={"Content-Disposition": f'attachment; filename="{name}"'},
+    )
+
+
+def _s3_chunks(client: Any, bucket: str, key: str, chunk: int = 1 << 20) -> Any:
+    """Yield an object's bytes without holding it all in memory."""
+    body = client.get_object(Bucket=bucket, Key=key)["Body"]
+    while data := body.read(chunk):
+        yield data
+
+
+@app.get("/login", response_class=HTMLResponse)
+def login_form() -> HTMLResponse:
+    from gerry.app.auth import LOGIN_PAGE
+
+    return HTMLResponse(LOGIN_PAGE % {"error": ""})
+
+
+@app.post("/login")
+def login(password: str = Form(...)) -> Any:
+    from gerry.app.auth import LOGIN_PAGE
+
+    settings = get_settings()
+    if not check_password(password, settings.admin_password):
+        return HTMLResponse(
+            LOGIN_PAGE % {"error": '<div class="err">Incorrect password</div>'},
+            status_code=401,
+        )
+    response = RedirectResponse("/shoots", status_code=303)
+    issue_cookie(response, settings.secret_key)
+    return response
 
 
 @app.get("/costs", response_class=HTMLResponse)

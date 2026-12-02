@@ -41,6 +41,11 @@ class Settings(BaseSettings):
     s3_bucket: str = "mr-gerry-media"
     s3_region: str = "us-west-1"
 
+    # Admin access. Empty password + no Cloudflare Access = open app.
+    admin_password: str = ""
+    secret_key: str = "dev-only-not-secret"
+    gallery_expiry_days: int = 30
+
     log_level: str = "INFO"
     git_sha: str = Field(default="dev", description="Injected at build time")
 
