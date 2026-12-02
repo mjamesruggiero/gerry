@@ -3,10 +3,6 @@
 An AI-assisted photo culling and delivery pipeline. Upload a shoot, get a
 ranked cull with reasons, review and override, deliver a private client gallery.
 
-> **What's with the name?** Named after
-> [Gerry Cliff](https://ameeras-fanfiction-collection.fandom.com/wiki/Gerry_Cliff)
-> from Blue Lights, for no specific reason.
-
 ## Status
 
 **Live:** https://gerry-cull.fly.dev — [`/healthz`](https://gerry-cull.fly.dev/healthz)
@@ -120,3 +116,10 @@ See [`docs/decisions/`](docs/decisions/).
 ## Contributing
 
 Commit attribution conventions and the quality gate: [`CONTRIBUTING.md`](CONTRIBUTING.md).
+
+## What's with the name?
+
+Named after [Gerry Cliff](https://ameeras-fanfiction-collection.fandom.com/wiki/Gerry_Cliff) from Blue Lights, for no specific reason.
+
+<img src="docs/gerry.gifv" />
+
