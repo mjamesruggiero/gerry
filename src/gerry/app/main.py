@@ -84,9 +84,13 @@ def _config() -> dict[str, Any]:
     return load_yaml_config()
 
 
-@app.get("/healthz")
+@app.api_route("/healthz", methods=["GET", "HEAD"])
 def healthz() -> dict[str, str]:
-    """Liveness probe. Dependency-free so it works during incidents."""
+    """Liveness probe. Dependency-free so it works during incidents.
+
+    Answers HEAD as well as GET: uptime monitors and `curl -I` default to
+    HEAD, and a 405 there looks like an outage when the app is fine.
+    """
     settings = get_settings()
     return {
         "status": "ok",

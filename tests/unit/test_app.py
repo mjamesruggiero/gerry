@@ -113,3 +113,16 @@ class TestReviewFilters:
 
         show = "'; DROP TABLE frames--"
         assert show not in VERDICT_FILTERS
+
+
+class TestHealthzMethods:
+    """Monitors and `curl -I` send HEAD; a 405 there looks like an outage."""
+
+    def test_get_works(self):
+        assert client.get("/healthz").status_code == 200
+
+    def test_head_works(self):
+        assert client.head("/healthz").status_code == 200
+
+    def test_post_is_still_rejected(self):
+        assert client.post("/healthz").status_code == 405
