@@ -19,15 +19,15 @@ scoring:
   provider: claude
   # claude-sonnet-4-5 was retired 2026-11-30; see ADR 0005.
   model: claude-sonnet-5
-  prompt_version: cull_v4
+  prompt_version: cull_v5
   max_retries: 3
   concurrency: 6          # parallel model calls per shoot
 
   # The model ranks; we choose the cut. Set from a threshold sweep against
   # the 349-frame golden set -- see ADR 0003/0004.
-  # Re-measured on claude-sonnet-5 after claude-sonnet-4-5 was retired:
-  #   threshold 79 -> precision 0.737, recall 0.101  (shipping: "best picks")
-  #   threshold 63 -> precision 0.536, recall 0.647  (broad net)
+  # Measured on claude-sonnet-5 with cull_v5 (recoverable/unrecoverable rubric):
+  #   threshold 79 -> precision 0.760, recall 0.138  (shipping: "best picks")
+  #   threshold 66 -> precision 0.511, recall 0.826  (broad net)
   # The old model's threshold of 83 yields only 3 keeps of 349 here: same
   # ranking ability, different score scale. See ADR 0005.
   keep_threshold: 79
